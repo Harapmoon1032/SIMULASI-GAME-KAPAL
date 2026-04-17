@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Jelajah Nusantara: Pirate Tide</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #0f172a;
+            touch-action: none;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            max-width: 450px;
+            margin: 0 auto;
+            background-color: #1e3a8a;
+            overflow: hidden;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* UI Overlays */
+        .overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            background: rgba(15, 23, 42, 0.95);
+            z-index: 50;
+            transition: opacity 0.3s;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        /* Fog of War effect at the top of the canvas */
+        .fog {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 150px;
+            background: linear-gradient(to bottom, #1e3a8a 0%, transparent 100%);
+            pointer-events: none;
+            z-index: 10;
+            opacity: 0.8;
+        }
+
+        /* HUD */
+        #hud {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 10px;
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            pointer-events: none;
+        }
+
+        .hud-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            width: 100%;
+        }
+
+        .stat-badge {
+            background: rgba(0, 0, 0, 0.6);
+            color: white;
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        /* Health Bar */
+        .bar-bg {
+            width: 100px;
+            height: 10px;
+            background: #333;
+            border-radius: 5px;
+            overflow: hidden;
+        }
+
+        #health-fill {
+            height: 100%;
+            background: #ef4444;
+            width: 100%;
+            transition: width 0.2s;
+        }
+
+        #food-fill {
+            height: 100%;
+            background: #eab308;
+            width: 100%;
+            transition: width 0.2s;
+        }
+
+        /* Buttons */
+        .btn {
+            padding: 12px 20px;
+            background: linear-gradient(to bottom, #b45309, #78350f);
+            color: white;
+            border: 2px solid #fcd34d;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+            text-transform: uppercase;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+            transition: transform 0.1s;
+            text-align: center;
+        }
+
+        .btn:active {
+            transform: scale(0.95);
+        }
+
+        .btn:disabled {
+            filter: grayscale(100%);
+            cursor: not-allowed;
+        }
+
+        /* Scrollable areas */
+        .scrollable {
+            overflow-y: auto;
+            max-height: 60vh;
+            padding-right: 5px;
+        }
+
+        .scrollable::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .scrollable::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.1);
+            rounded: 4px;
+        }
+
+        .scrollable::-webkit-scrollbar-thumb {
+            background: #b45309;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="game-container">
+        <div class="fog"></div>
+
+        <!-- HUD -->
+        <div id="hud" class="hidden">
+            <div class="hud-row">
+                <div class="flex flex-col gap-1">
+                    <div class="flex items-center gap-2">
+                        <i class="fas fa-heart text-red-500 text-sm"></i>
+                        <div class="bar-bg">
+                            <div id="health-fill"></div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <i class="fas fa-drumstick-bite text-yellow-500 text-sm"></i>
+                        <div class="bar-bg">
+                            <div id="food-fill"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="stat-badge text-lg"><span id="hud-distance">0</span> mil laut</div>
+            </div>
+            <div class="hud-row mt-1">
+                <div class="flex gap-2">
+                    <div class="stat-badge">💰 <span id="hud-gold">0</span></div>
+                    <div class="stat-badge">🌿 <span id="hud-spice">0</span></div>
+                    <div class="stat-badge">🪵 <span id="hud-wood">0</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Canvas -->
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- Main Menu -->
+        <div id="menu-screen" class="overlay justify-center items-center p-6 text-white text-center">
+            <h1 class="text-4xl font-extrabold mb-2 text-yellow-400 drop-shadow-lg" style="font-family: serif;">
+                JELAJAH<br>NUSANTARA</h1>
+            <h2 class="text-xl mb-8 text-gray-300 tracking-widest">PIRATE TIDE</h2>
+
+            <div class="flex flex-col gap-4 w-full max-w-xs">
+                <button class="btn" onclick="startGame()">Mulai Berlayar</button>
+                <button class="btn bg-blue-800" onclick="showScreen('upgrade-screen')"
+                    style="background: linear-gradient(to bottom, #1d4ed8, #1e3a8a);">Galangan Kapal</button>
+                <button class="btn bg-green-800" onclick="window.location.href='https://maritimemuseum.id/'"
+                    style="background: linear-gradient(to bottom, #15803d, #14532d);">Museum Maritim</button>
+            </div>
+
+            <div class="mt-8 text-sm text-gray-400">
+                <p>Kontrol: Panah Kiri/Kanan atau Tap Kiri/Kanan layar.</p>
+                <p>Kapal akan melaju ke Utara (Atas).</p>
+            </div>
+        </div>
+
+        <!-- Upgrade Screen -->
+        <div id="upgrade-screen" class="overlay hidden p-6 text-white flex-col">
+            <h2 class="text-2xl font-bold text-yellow-400 text-center mb-4 border-b border-yellow-700 pb-2">Galangan
+                Kapal</h2>
+            <div class="flex justify-between items-center mb-6 bg-black bg-opacity-50 p-2 rounded">
+                <span>Dana: 💰 <span id="upg-gold">0</span></span>
+                <span>Bahan: 🪵 <span id="upg-wood">0</span></span>
+            </div>
+
+            <div class="flex flex-col gap-4 scrollable flex-grow">
+                <div class="bg-gray-800 p-4 rounded-lg border border-gray-600">
+                    <div class="flex justify-between items-center mb-2">
+                        <h3 class="font-bold">❤️ Lambung Kapal (HP)</h3>
+                        <span class="text-xs bg-blue-600 px-2 py-1 rounded">Lvl <span id="lvl-hp">1</span></span>
+                    </div>
+                    <p class="text-xs text-gray-400 mb-3">Meningkatkan pertahanan dari karang dan badai.</p>
+                    <button id="btn-upg-hp" class="btn w-full text-sm py-2" onclick="buyUpgrade('hp')">Upgrade</button>
+                </div>
+
+                <div class="bg-gray-800 p-4 rounded-lg border border-gray-600">
+                    <div class="flex justify-between items-center mb-2">
+                        <h3 class="font-bold">🍗 Kapasitas Kargo</h3>
+                        <span class="text-xs bg-blue-600 px-2 py-1 rounded">Lvl <span id="lvl-food">1</span></span>
+                    </div>
+                    <p class="text-xs text-gray-400 mb-3">Membawa lebih banyak logistik untuk pelayaran jauh.</p>
+                    <button id="btn-upg-food" class="btn w-full text-sm py-2"
+                        onclick="buyUpgrade('food')">Upgrade</button>
+                </div>
+
+                <div class="bg-gray-800 p-4 rounded-lg border border-gray-600">
+                    <div class="flex justify-between items-center mb-2">
+                        <h3 class="font-bold">🧭 Kemudi Navigasi</h3>
+                        <span class="text-xs bg-blue-600 px-2 py-1 rounded">Lvl <span id="lvl-nav">1</span></span>
+                    </div>
+                    <p class="text-xs text-gray-400 mb-3">Memudahkan manuver (bergerak lebih cepat ke samping).</p>
+                    <button id="btn-upg-nav" class="btn w-full text-sm py-2"
+                        onclick="buyUpgrade('nav')">Upgrade</button>
+                </div>
+            </div>
+
+            <button class="btn mt-4 bg-gray-600 border-gray-400" style="background: #4b5563;"
+                onclick="showScreen('menu-screen')">Kembali</button>
+        </div>
+
+        <!-- Museum Screen -->
+        <div id="museum-screen" class="overlay hidden p-6 text-white flex-col">
+            <h2 class="text-2xl font-bold text-yellow-400 text-center mb-4 border-b border-yellow-700 pb-2">Museum
+                Maritim</h2>
+            <p class="text-sm text-gray-300 text-center mb-4">Catatan sejarah Nusantara.</p>
+            <div id="museum-list" class="flex flex-col gap-3 scrollable flex-grow"></div>
+            <button class="btn mt-4 bg-gray-600 border-gray-400" style="background: #4b5563;"
+                onclick="showScreen('menu-screen')">Kembali</button>
+        </div>
+
+        <!-- Island Modal -->
+        <div id="island-screen" class="overlay hidden justify-center items-center p-4">
+            <div
+                class="bg-yellow-900 border-4 border-yellow-600 rounded-xl p-5 w-full max-w-sm text-white shadow-2xl relative">
+                <div class="text-center mb-4">
+                    <span class="text-4xl mb-2 block">🏝️</span>
+                    <h2 id="island-name" class="text-2xl font-bold text-yellow-300">Nama Pulau</h2>
+                    <p id="island-desc" class="text-xs text-gray-300 mt-1 italic">Deskripsi singkat.</p>
+                </div>
+
+                <div class="bg-black bg-opacity-40 p-3 rounded mb-4 flex justify-around text-sm">
+                    <span>💰 <span id="isl-gold">0</span></span>
+                    <span>🌿 <span id="isl-spice">0</span></span>
+                    <span>🪵 <span id="isl-wood">0</span></span>
+                    <span>❤️ <span id="isl-hp">0</span></span>
+                    <span>🍗 <span id="isl-food">0</span></span>
+                </div>
+
+                <div class="flex flex-col gap-2">
+                    <button id="btn-trade" class="btn text-sm py-2"
+                        style="background: linear-gradient(to bottom, #16a34a, #14532d);" onclick="islandTrade()">Jual
+                        Rempah (10🌿 = 50💰)</button>
+                    <button id="btn-buy-food" class="btn text-sm py-2"
+                        style="background: linear-gradient(to bottom, #ca8a04, #713f12);" onclick="islandBuyFood()">Isi
+                        Logistik (-20💰)</button>
+                    <button id="btn-repair" class="btn text-sm py-2"
+                        style="background: linear-gradient(to bottom, #2563eb, #1e3a8a);"
+                        onclick="islandRepair()">Perbaiki Kapal (-30💰)</button>
+                </div>
+
+                <button class="btn w-full mt-4" onclick="leaveIsland()">Lanjutkan Pelayaran</button>
+            </div>
+        </div>
+
+        <!-- Game Over Screen -->
+        <div id="gameover-screen" class="overlay hidden justify-center items-center p-6 text-white text-center">
+            <h1 class="text-4xl font-bold text-red-500 mb-2">KAPAL KARAM</h1>
+            <p id="death-reason" class="text-gray-300 mb-6">Alasan kekalahan.</p>
+            <div class="bg-gray-800 p-4 rounded-lg w-full max-w-xs mb-6 border border-gray-600">
+                <h3 class="font-bold text-yellow-400 mb-2">Hasil Ekspedisi:</h3>
+                <div class="flex justify-between text-sm mb-1"><span>Jarak:</span> <span class="font-bold text-blue-300"
+                        id="go-dist">0 mil</span></div>
+                <div class="flex justify-between text-sm mb-1"><span>Emas:</span> <span
+                        class="font-bold text-yellow-300" id="go-gold">0</span></div>
+                <div class="flex justify-between text-sm"><span>Rempah:</span> <span class="font-bold text-green-300"
+                        id="go-spice">0</span></div>
+            </div>
+            <button class="btn w-full max-w-xs" onclick="showScreen('menu-screen')">Kembali ke Pelabuhan</button>
+        </div>
+    </div>
+
+    <script>
+        // --- DATABASE SEJARAH ---
+        const islandsData = [
+            { name: "Kesultanan Banten", desc: "Pusat lada abad ke-16.", history: "Banten adalah pelabuhan internasional utama untuk lada yang ramai dikunjungi pedagang global." },
+            { name: "Pelabuhan Malaka", desc: "Titik temu dunia.", history: "Salah satu pelabuhan terpenting di dunia, menjadi pusat transit antara Samudra Hindia dan Pasifik." },
+            { name: "Somba Opu", desc: "Benteng Makassar.", history: "Pusat perdagangan bebas Kerajaan Gowa-Tallo yang menolak monopoli VOC." },
+            { name: "Ternate & Tidore", desc: "Kepulauan Cengkeh.", history: "Penghasil utama cengkeh dunia yang memicu era penjelajahan samudera." },
+            { name: "Banda Neira", desc: "Pulau Pala.", history: "Satu-satunya penghasil pala di dunia pada zamannya, sangat berharga hingga setara emas." },
+            { name: "Sunda Kelapa", desc: "Pintu Jawa Barat.", history: "Pelabuhan strategis yang kemudian menjadi Batavia, pusat kekuasaan kolonial Belanda." }
+        ];
+        let unlockedMuseum = [];
+
+        // --- GAME STATE ---
+        let canvas = document.getElementById('gameCanvas');
+        let ctx = canvas.getContext('2d');
+
+        let playerStats = {
+            totalGold: 100,
+            totalWood: 50,
+            upgrades: { hp: 1, food: 1, nav: 1 }
+        };
+
+        let state = {
+            status: 'menu',
+            distance: 0,
+            nextIsland: 1000,
+            speed: 3,
+            baseSpeed: 3,
+            cameraY: 0,
+            ship: {
+                x: 200, y: 0, width: 40, height: 60,
+                hp: 100, maxHp: 100,
+                food: 100, maxFood: 100,
+                gold: 0, spice: 0, wood: 0,
+                targetX: 200
+            },
+            entities: [],
+            particles: []
+        };
+
+        const upgradeCosts = {
+            hp: { gold: 50, wood: 20, mult: 1.5 },
+            food: { gold: 40, wood: 30, mult: 1.5 },
+            nav: { gold: 80, wood: 10, mult: 1.8 }
+        };
+
+        let frameId;
+        let keys = {};
+
+        function initCanvas() {
+            let container = document.getElementById('game-container');
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+            state.ship.y = canvas.height * 0.75; // Kapal di bagian bawah, menghadap atas
+            state.ship.x = canvas.width / 2;
+            state.ship.targetX = state.ship.x;
+        }
+
+        window.addEventListener('resize', initCanvas);
+        window.addEventListener('keydown', e => keys[e.key] = true);
+        window.addEventListener('keyup', e => keys[e.key] = false);
+
+        canvas.addEventListener('touchstart', handleTouch, { passive: false });
+        canvas.addEventListener('touchmove', handleTouch, { passive: false });
+
+        function handleTouch(e) {
+            if (state.status !== 'playing') return;
+            e.preventDefault();
+            let touchX = e.touches[0].clientX;
+            let rect = canvas.getBoundingClientRect();
+            state.ship.targetX = Math.max(20, Math.min(canvas.width - 20, touchX - rect.left));
+        }
+
+        function showScreen(screenId) {
+            document.querySelectorAll('.overlay, #hud').forEach(el => el.classList.add('hidden'));
+            if (screenId) document.getElementById(screenId).classList.remove('hidden');
+            if (screenId === 'upgrade-screen') updateUpgradeUI();
+            if (screenId === 'museum-screen') updateMuseumUI();
+        }
+
+        function updateUpgradeUI() {
+            document.getElementById('upg-gold').innerText = playerStats.totalGold;
+            document.getElementById('upg-wood').innerText = playerStats.totalWood;
+            ['hp', 'food', 'nav'].forEach(type => {
+                let lvl = playerStats.upgrades[type];
+                let costG = Math.floor(upgradeCosts[type].gold * Math.pow(upgradeCosts[type].mult, lvl - 1));
+                let costW = Math.floor(upgradeCosts[type].wood * Math.pow(upgradeCosts[type].mult, lvl - 1));
+                let btn = document.getElementById(`btn-upg-${type}`);
+                document.getElementById(`lvl-${type}`).innerText = lvl;
+                btn.innerText = lvl >= 10 ? "MAX" : `Upgrade (💰${costG}, 🪵${costW})`;
+                btn.disabled = lvl >= 10 || playerStats.totalGold < costG || playerStats.totalWood < costW;
+            });
+        }
+
+        function buyUpgrade(type) {
+            let lvl = playerStats.upgrades[type];
+            let costG = Math.floor(upgradeCosts[type].gold * Math.pow(upgradeCosts[type].mult, lvl - 1));
+            let costW = Math.floor(upgradeCosts[type].wood * Math.pow(upgradeCosts[type].mult, lvl - 1));
+            if (playerStats.totalGold >= costG && playerStats.totalWood >= costW) {
+                playerStats.totalGold -= costG;
+                playerStats.totalWood -= costW;
+                playerStats.upgrades[type]++;
+                saveData(); updateUpgradeUI();
+            }
+        }
+
+        function updateMuseumUI() {
+            let list = document.getElementById('museum-list');
+            list.innerHTML = unlockedMuseum.length === 0 ? '<p class="text-gray-500 text-center italic mt-10">Belum ada penemuan.</p>' : '';
+            unlockedMuseum.forEach(idx => {
+                let data = islandsData[idx];
+                list.innerHTML += `<div class="bg-gray-800 p-4 rounded-lg border border-yellow-700"><h3 class="font-bold text-yellow-300 text-lg mb-1">${data.name}</h3><p class="text-sm text-gray-200">${data.history}</p></div>`;
+            });
+        }
+
+        function saveData() { localStorage.setItem('pirateTideSave', JSON.stringify({ stats: playerStats, museum: unlockedMuseum })); }
+        function loadSave() {
+            let saved = localStorage.getItem('pirateTideSave');
+            if (saved) { let d = JSON.parse(saved); playerStats = d.stats; unlockedMuseum = d.museum || []; }
+        }
+
+        function startGame() {
+            initCanvas();
+            state.ship.maxHp = 100 + (playerStats.upgrades.hp * 20);
+            state.ship.hp = state.ship.maxHp;
+            state.ship.maxFood = 100 + (playerStats.upgrades.food * 20);
+            state.ship.food = state.ship.maxFood;
+            state.navSpeed = 3 + (playerStats.upgrades.nav * 0.5);
+            state.ship.gold = 0; state.ship.spice = 0; state.ship.wood = 0;
+            state.distance = 0; state.nextIsland = 1000; state.baseSpeed = 3;
+            state.entities = []; state.particles = []; state.status = 'playing';
+            showScreen(null); document.getElementById('hud').classList.remove('hidden');
+            if (frameId) cancelAnimationFrame(frameId);
+            gameLoop();
+        }
+
+        function spawnEntity() {
+            if (Math.random() > 0.05) return;
+            let typeRoll = Math.random();
+            let entity = { x: Math.random() * (canvas.width - 40) + 20, y: -50, active: true };
+            if (typeRoll < 0.4) {
+                entity.group = 'obstacle';
+                let obsRoll = Math.random();
+                if (obsRoll < 0.35) { entity.type = 'rock'; entity.emoji = '??'; entity.w = 40; entity.h = 40; entity.dmg = 20; }
+                else if (obsRoll < 0.58) {
+                    entity.type = 'shark';
+                    entity.emoji = '??';
+                    entity.w = 40; entity.h = 40; entity.dmg = 15;
+                    entity.vx = (Math.random() > 0.5 ? 1 : -1) * 2;
+                } else if (obsRoll < 0.74) {
+                    entity.type = 'reefTall';
+                    entity.emoji = '??';
+                    entity.w = 58; entity.h = 72; entity.dmg = 22;
+                } else if (obsRoll < 0.88) {
+                    entity.type = 'branchTrash';
+                    entity.emoji = '??';
+                    entity.w = 64; entity.h = 34; entity.dmg = 12;
+                } else if (obsRoll < 0.97) {
+                    entity.type = 'whale';
+                    entity.emoji = '??';
+                    entity.w = 110; entity.h = 110; entity.dmg = 30;
+                } else {
+                    entity.type = 'storm'; entity.emoji = '???'; entity.w = 60; entity.h = 60; entity.dmg = 5;
+                }
+            } else {
+                entity.group = 'loot';
+                let lootRoll = Math.random();
+                if (lootRoll < 0.35) { entity.type = 'gold'; entity.emoji = '??'; entity.val = 5; entity.w = 30; entity.h = 30; }
+                else if (lootRoll < 0.58) { entity.type = 'wood'; entity.emoji = '??'; entity.val = 2; entity.w = 30; entity.h = 30; }
+                else if (lootRoll < 0.78) { entity.type = 'food'; entity.emoji = '??'; entity.val = 15; entity.w = 30; entity.h = 30; }
+                else if (lootRoll < 0.94) { entity.type = 'spice'; entity.emoji = '??'; entity.val = 1; entity.w = 30; entity.h = 30; }
+                else { entity.type = 'bonusGold'; entity.emoji = '??'; entity.val = 25; entity.w = 38; entity.h = 38; }
+            }
+            state.entities.push(entity);
+        }
+        function createParticles(x, y, color, count, vyMult = 1) {
+            for (let i = 0; i < count; i++) {
+                state.particles.push({
+                    x: x, y: y,
+                    vx: (Math.random() - 0.5) * 4,
+                    vy: (Math.random() * 2 + 1) * vyMult,
+                    life: 30, maxLife: 30, color: color
+                });
+            }
+        }
+
+        function gameOver(reason) {
+            state.status = 'gameover';
+            playerStats.totalGold += state.ship.gold;
+            playerStats.totalWood += state.ship.wood;
+            saveData();
+            document.getElementById('hud').classList.add('hidden');
+            document.getElementById('death-reason').innerText = reason;
+            document.getElementById('go-dist').innerText = Math.floor(state.distance) + " mil";
+            document.getElementById('go-gold').innerText = state.ship.gold;
+            document.getElementById('go-spice').innerText = state.ship.spice;
+            showScreen('gameover-screen');
+        }
+
+        function triggerIsland() {
+            state.status = 'island';
+            let idx = Math.floor(Math.random() * islandsData.length);
+            if (!unlockedMuseum.includes(idx)) { unlockedMuseum.push(idx); saveData(); }
+            document.getElementById('island-name').innerText = islandsData[idx].name;
+            document.getElementById('island-desc').innerText = islandsData[idx].desc;
+            updateIslandUI(); showScreen('island-screen');
+        }
+
+        function updateIslandUI() {
+            document.getElementById('isl-gold').innerText = state.ship.gold;
+            document.getElementById('isl-spice').innerText = state.ship.spice;
+            document.getElementById('isl-wood').innerText = state.ship.wood;
+            document.getElementById('isl-hp').innerText = Math.floor(state.ship.hp);
+            document.getElementById('isl-food').innerText = Math.floor(state.ship.food);
+            document.getElementById('btn-trade').disabled = state.ship.spice < 10;
+        }
+
+        function islandTrade() { if (state.ship.spice >= 10) { state.ship.spice -= 10; state.ship.gold += 50; updateIslandUI(); } }
+        function islandBuyFood() { if (state.ship.gold >= 20) { state.ship.gold -= 20; state.ship.food = Math.min(state.ship.maxFood, state.ship.food + 40); updateIslandUI(); } }
+        function islandRepair() { if (state.ship.gold >= 30) { state.ship.gold -= 30; state.ship.hp = Math.min(state.ship.maxHp, state.ship.hp + 40); updateIslandUI(); } }
+        function leaveIsland() {
+            state.nextIsland += 1000 + Math.floor(Math.random() * 500);
+            state.baseSpeed += 0.3;
+            state.status = 'playing';
+            showScreen(null); document.getElementById('hud').classList.remove('hidden');
+            gameLoop();
+        }
+
+        function update() {
+            if (state.status !== 'playing') return;
+            state.speed = state.baseSpeed;
+            if (keys.ArrowUp || keys.w) state.speed *= 1.5;
+            if (keys.ArrowDown || keys.s) state.speed *= 0.6;
+            if (keys.ArrowLeft || keys.a) state.ship.targetX -= state.navSpeed;
+            if (keys.ArrowRight || keys.d) state.ship.targetX += state.navSpeed;
+
+            state.ship.targetX = Math.max(state.ship.width / 2, Math.min(canvas.width - state.ship.width / 2, state.ship.targetX));
+            state.ship.x += (state.ship.targetX - state.ship.x) * 0.15;
+            state.distance += state.speed / 10;
+            state.cameraY += state.speed;
+            if (state.cameraY > 50) state.cameraY = 0;
+
+            // Buih air di belakang kapal (bawah kapal karena kapal menghadap atas)
+            if (Math.random() < 0.3) createParticles(state.ship.x, state.ship.y + state.ship.height / 2, 'rgba(255,255,255,0.5)', 1, 1);
+
+            state.ship.food -= 0.02;
+            if (state.ship.food <= 0) { state.ship.food = 0; state.ship.hp -= 0.1; }
+            if (state.ship.hp <= 0) { gameOver(state.ship.food <= 0 ? "Kru Anda memberontak karena lapar!" : "Kapal Anda hancur!"); return; }
+            if (state.distance >= state.nextIsland) { triggerIsland(); return; }
+
+            spawnEntity();
+            state.entities.forEach(e => {
+                e.y += state.speed;
+                if (e.type === 'shark') { e.x += e.vx; if (e.x < 10 || e.x > canvas.width - 10) e.vx *= -1; }
+                let dx = state.ship.x - e.x, dy = state.ship.y - e.y, dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < (state.ship.width + e.w) / 2.5) {
+                    if (e.group === 'obstacle') {
+                        state.ship.hp -= e.dmg;
+                        createParticles(e.x, e.y, '#ef4444', 8, -1);
+                    } else {
+                        if (e.type === 'gold') state.ship.gold += e.val;
+                        else if (e.type === 'spice') state.ship.spice += e.val;
+                        else if (e.type === 'wood') state.ship.wood += e.val;
+                        else if (e.type === 'food') state.ship.food = Math.min(state.ship.maxFood, state.ship.food + e.val);
+                        createParticles(e.x, e.y, '#fef08a', 5, -1);
+                    }
+                    e.active = false;
+                }
+                if (e.y > canvas.height + 100) e.active = false;
+            });
+            state.entities = state.entities.filter(e => e.active);
+            state.particles.forEach(p => { p.x += p.vx; p.y += p.vy; p.life--; });
+            state.particles = state.particles.filter(p => p.life > 0);
+
+            document.getElementById('health-fill').style.width = `${(state.ship.hp / state.ship.maxHp) * 100}%`;
+            document.getElementById('food-fill').style.width = `${(state.ship.food / state.ship.maxFood) * 100}%`;
+            document.getElementById('hud-distance').innerText = Math.floor(state.distance);
+            document.getElementById('hud-gold').innerText = state.ship.gold;
+            document.getElementById('hud-spice').innerText = state.ship.spice;
+            document.getElementById('hud-wood').innerText = state.ship.wood;
+        }
+
+        function draw() {
+            ctx.fillStyle = '#1e3a8a'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)'; ctx.lineWidth = 2;
+            for (let i = -50; i < canvas.height + 50; i += 50) {
+                ctx.beginPath(); let y = i + state.cameraY;
+                ctx.moveTo(0, y); ctx.quadraticCurveTo(canvas.width / 2, y + 15 * Math.sin(Date.now() / 400), canvas.width, y);
+                ctx.stroke();
+            }
+
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            state.entities.forEach(e => {
+                ctx.font = `${e.w}px Arial`;
+                if (e.type === 'shark') {
+                    ctx.save();
+                    ctx.translate(e.x, e.y);
+
+                    // Ripple air tipis agar sirip terlihat muncul dari permukaan laut
+                    ctx.strokeStyle = 'rgba(210, 238, 255, 0.45)';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.ellipse(0, 4, e.w * 0.55, e.w * 0.18, 0, 0, Math.PI * 2);
+                    ctx.stroke();
+
+                    // Sirip dorsal (POV atas): hanya sirip atas yang terlihat
+                    ctx.fillStyle = '#2f3c46';
+                    ctx.beginPath();
+                    ctx.moveTo(-e.w * 0.28, 4);
+                    ctx.quadraticCurveTo(-e.w * 0.05, -e.w * 0.95, e.w * 0.24, 4);
+                    ctx.quadraticCurveTo(0, 1, -e.w * 0.28, 4);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    // Highlight tipis agar bentuk sirip lebih kebaca
+                    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(-e.w * 0.1, -e.w * 0.35);
+                    ctx.quadraticCurveTo(0, -e.w * 0.62, e.w * 0.08, -e.w * 0.36);
+                    ctx.stroke();
+                    ctx.restore();
+                } else if (e.type === 'whale') {
+                    ctx.save();
+                    ctx.translate(e.x, e.y);
+
+                    const t = Date.now() / 260 + e.x * 0.015;
+                    const emerge = (Math.sin(t) + 1) / 2;
+                    const headLift = 8 + (e.w * 0.16 * emerge);
+
+                    // Riak air besar karena tubuh paus di bawah permukaan
+                    ctx.strokeStyle = 'rgba(210, 236, 255, 0.45)';
+                    ctx.lineWidth = 2.5;
+                    ctx.beginPath();
+                    ctx.ellipse(0, 10, e.w * 0.55, e.w * 0.18, 0, 0, Math.PI * 2);
+                    ctx.stroke();
+
+                    // Kepala paus (POV atas) muncul dari air
+                    ctx.fillStyle = '#4c6678';
+                    ctx.beginPath();
+                    ctx.ellipse(0, -headLift * 0.45, e.w * 0.27, e.w * 0.35, 0, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Moncong/punggung kepala
+                    ctx.fillStyle = '#3f5666';
+                    ctx.beginPath();
+                    ctx.ellipse(0, -headLift * 0.05, e.w * 0.2, e.w * 0.18, 0, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Menyamarkan bagian bawah kepala agar terlihat muncul dari air
+                    ctx.fillStyle = 'rgba(30, 58, 138, 0.75)';
+                    ctx.beginPath();
+                    ctx.ellipse(0, e.w * 0.1, e.w * 0.32, e.w * 0.14, 0, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Semburan air dari blowhole
+                    const spoutX = e.w * 0.03;
+                    const spoutY = -headLift * 0.78;
+                    ctx.strokeStyle = 'rgba(220, 245, 255, 0.9)';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.moveTo(spoutX, spoutY);
+                    ctx.quadraticCurveTo(spoutX - 5, spoutY - (e.w * 0.24), spoutX - 10, spoutY - (e.w * 0.42));
+                    ctx.moveTo(spoutX, spoutY);
+                    ctx.quadraticCurveTo(spoutX + 7, spoutY - (e.w * 0.22), spoutX + 14, spoutY - (e.w * 0.4));
+                    ctx.stroke();
+
+                    // Kabut semburan di ujung
+                    ctx.fillStyle = 'rgba(235, 250, 255, 0.6)';
+                    ctx.beginPath();
+                    ctx.arc(spoutX - 10, spoutY - (e.w * 0.42), 4 + emerge * 2, 0, Math.PI * 2);
+                    ctx.arc(spoutX + 14, spoutY - (e.w * 0.4), 3 + emerge * 1.5, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Highlight kepala
+                    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+                    ctx.lineWidth = 1.5;
+                    ctx.beginPath();
+                    ctx.moveTo(-e.w * 0.1, -headLift * 0.68);
+                    ctx.quadraticCurveTo(0, -headLift * 0.9, e.w * 0.1, -headLift * 0.68);
+                    ctx.stroke();
+                    ctx.restore();
+                } else if (e.type === 'reefTall') {
+                    ctx.save();
+                    ctx.translate(e.x, e.y);
+
+                    // Bayangan dasar karang di bawah air
+                    ctx.fillStyle = 'rgba(19, 78, 74, 0.45)';
+                    ctx.beginPath();
+                    ctx.ellipse(0, 10, e.w * 0.45, e.h * 0.18, 0, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Pilar karang tinggi
+                    ctx.fillStyle = '#0f766e';
+                    ctx.beginPath();
+                    ctx.moveTo(-e.w * 0.22, e.h * 0.24);
+                    ctx.quadraticCurveTo(-e.w * 0.28, -e.h * 0.05, -e.w * 0.08, -e.h * 0.44);
+                    ctx.quadraticCurveTo(0, -e.h * 0.54, e.w * 0.08, -e.h * 0.44);
+                    ctx.quadraticCurveTo(e.w * 0.28, -e.h * 0.05, e.w * 0.22, e.h * 0.24);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    // Cabang karang
+                    ctx.fillStyle = '#14b8a6';
+                    ctx.fillRect(-e.w * 0.3, -e.h * 0.12, e.w * 0.16, e.h * 0.1);
+                    ctx.fillRect(e.w * 0.14, -e.h * 0.16, e.w * 0.14, e.h * 0.1);
+                    ctx.fillRect(-e.w * 0.08, -e.h * 0.3, e.w * 0.16, e.h * 0.11);
+                    ctx.restore();
+                } else if (e.type === 'branchTrash') {
+                    ctx.save();
+                    ctx.translate(e.x, e.y);
+                    const drift = Math.sin(Date.now() / 220 + e.x * 0.02) * 0.25;
+                    ctx.rotate(drift);
+
+                    // Ranting pohon/sampah kayu mengapung
+                    ctx.strokeStyle = '#7c5a3b';
+                    ctx.lineWidth = 7;
+                    ctx.lineCap = 'round';
+                    ctx.beginPath();
+                    ctx.moveTo(-e.w * 0.34, 0);
+                    ctx.lineTo(e.w * 0.34, 0);
+                    ctx.moveTo(-e.w * 0.12, -e.h * 0.24);
+                    ctx.lineTo(0, 0);
+                    ctx.moveTo(e.w * 0.08, e.h * 0.2);
+                    ctx.lineTo(e.w * 0.24, 0);
+                    ctx.stroke();
+
+                    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+                    ctx.lineWidth = 1.2;
+                    ctx.beginPath();
+                    ctx.moveTo(-e.w * 0.28, -2);
+                    ctx.lineTo(e.w * 0.12, -2);
+                    ctx.stroke();
+                    ctx.restore();
+                } else if (e.type === 'bonusGold') {
+                    ctx.save();
+                    ctx.translate(e.x, e.y);
+                    const pulse = 1 + Math.sin(Date.now() / 180 + e.x * 0.02) * 0.08;
+                    ctx.scale(pulse, pulse);
+
+                    // Koin bonus besar
+                    ctx.fillStyle = '#f59e0b';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, e.w * 0.32, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = '#fde68a';
+                    ctx.lineWidth = 3;
+                    ctx.stroke();
+
+                    ctx.fillStyle = '#fff7cc';
+                    ctx.font = `bold ${Math.floor(e.w * 0.42)}px Arial`;
+                    ctx.fillText('$', 0, 1);
+
+                    // Kilau
+                    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(-e.w * 0.08, -e.w * 0.44);
+                    ctx.lineTo(e.w * 0.08, -e.w * 0.28);
+                    ctx.moveTo(-e.w * 0.02, -e.w * 0.3);
+                    ctx.lineTo(e.w * 0.14, -e.w * 0.46);
+                    ctx.stroke();
+                    ctx.restore();
+                } else {
+                    ctx.fillText(e.emoji, e.x, e.y);
+                }
+            });
+            if (state.status === 'playing') {
+                ctx.save();
+                ctx.translate(state.ship.x, state.ship.y);
+                let tilt = (state.ship.targetX - state.ship.x) * 0.015;
+                ctx.rotate(tilt);
+
+                const damaged = state.ship.hp < state.ship.maxHp * 0.3;
+                const hullW = 36;
+                const hullH = 78;
+                const bowY = -hullH / 2;
+                const sternY = hullH / 2;
+
+                // Wake/buih di belakang kapal
+                ctx.fillStyle = 'rgba(220, 245, 255, 0.35)';
+                ctx.beginPath();
+                ctx.moveTo(-10, sternY - 3);
+                ctx.quadraticCurveTo(-24, sternY + 20, -8, sternY + 34);
+                ctx.lineTo(8, sternY + 34);
+                ctx.quadraticCurveTo(24, sternY + 20, 10, sternY - 3);
+                ctx.closePath();
+                ctx.fill();
+
+                // Bayangan kapal
+                ctx.shadowColor = 'rgba(0,0,0,0.25)';
+                ctx.shadowBlur = 12;
+                ctx.shadowOffsetY = 6;
+
+                // Hull utama top-view
+                ctx.fillStyle = damaged ? '#7a2f2f' : '#3b2f2f';
+                ctx.beginPath();
+                ctx.moveTo(0, bowY - 10);
+                ctx.lineTo(hullW / 2, bowY + 10);
+                ctx.lineTo(hullW / 2, sternY - 8);
+                ctx.quadraticCurveTo(0, sternY + 9, -hullW / 2, sternY - 8);
+                ctx.lineTo(-hullW / 2, bowY + 10);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.shadowColor = 'transparent';
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = damaged ? '#d28f8f' : '#d0b28c';
+                ctx.stroke();
+
+                // Dek tengah
+                ctx.fillStyle = damaged ? '#9c6e57' : '#cba97a';
+                ctx.fillRect(-11, -18, 22, 44);
+
+                // Bridge/ruang kemudi
+                ctx.fillStyle = damaged ? '#c8b0a0' : '#f1e5d8';
+                ctx.fillRect(-9, -26, 18, 12);
+                ctx.fillStyle = '#70a8d6';
+                ctx.fillRect(-7, -24, 14, 5);
+
+                // Kontainer kargo
+                ctx.fillStyle = damaged ? '#8b8f99' : '#8ea4b8';
+                ctx.fillRect(-7, -8, 14, 9);
+                ctx.fillStyle = damaged ? '#7e828a' : '#7f93a7';
+                ctx.fillRect(-7, 4, 14, 9);
+                ctx.fillStyle = damaged ? '#70737a' : '#73879a';
+                ctx.fillRect(-7, 16, 14, 8);
+
+                // Garis haluan
+                ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+                ctx.beginPath();
+                ctx.moveTo(0, bowY - 6);
+                ctx.lineTo(0, bowY + 12);
+                ctx.stroke();
+
+                ctx.restore();
+            }
+
+            state.particles.forEach(p => {
+                ctx.globalAlpha = p.life / p.maxLife;
+                ctx.fillStyle = p.color;
+                ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI * 2); ctx.fill();
+            });
+            ctx.globalAlpha = 1.0;
+        }
+
+        function gameLoop() {
+            if (state.status === 'playing') { update(); draw(); frameId = requestAnimationFrame(gameLoop); }
+        }
+
+        initCanvas(); loadSave();
+    </script>
+</body>
+
+</html>
+
+
+
+, 0, 1);
+
+// Kilau
+ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+ctx.lineWidth = 2;
+ctx.beginPath();
+ctx.moveTo(-e.w * 0.08, -e.w * 0.44);
+ctx.lineTo(e.w * 0.08, -e.w * 0.28);
+ctx.moveTo(-e.w * 0.02, -e.w * 0.3);
+ctx.lineTo(e.w * 0.14, -e.w * 0.46);
+ctx.stroke();
+ctx.restore();
+} else {
+ctx.fillText(e.emoji, e.x, e.y);
+}
+});
+
+if (state.status === 'playing') {
+ctx.save();
+ctx.translate(state.ship.x, state.ship.y);
+let tilt = (state.ship.targetX - state.ship.x) * 0.015;
+ctx.rotate(tilt);
+
+const damaged = state.ship.hp < state.ship.maxHp * 0.3; const hullW=36; const hullH=78; const bowY=-hullH / 2; const
+    sternY=hullH / 2; // Wake/buih di belakang kapal ctx.fillStyle='rgba(220, 245, 255, 0.35)' ; ctx.beginPath();
+    ctx.moveTo(-10, sternY - 3); ctx.quadraticCurveTo(-24, sternY + 20, -8, sternY + 34); ctx.lineTo(8, sternY + 34);
+    ctx.quadraticCurveTo(24, sternY + 20, 10, sternY - 3); ctx.closePath(); ctx.fill(); // Bayangan kapal
+    ctx.shadowColor='rgba(0,0,0,0.25)' ; ctx.shadowBlur=12; ctx.shadowOffsetY=6; // Hull utama top-view
+    ctx.fillStyle=damaged ? '#7a2f2f' : '#3b2f2f' ; ctx.beginPath(); ctx.moveTo(0, bowY - 10); ctx.lineTo(hullW / 2,
+    bowY + 10); ctx.lineTo(hullW / 2, sternY - 8); ctx.quadraticCurveTo(0, sternY + 9, -hullW / 2, sternY - 8);
+    ctx.lineTo(-hullW / 2, bowY + 10); ctx.closePath(); ctx.fill(); ctx.shadowColor='transparent' ; ctx.lineWidth=2;
+    ctx.strokeStyle=damaged ? '#d28f8f' : '#d0b28c' ; ctx.stroke(); // Dek tengah ctx.fillStyle=damaged ? '#9c6e57'
+    : '#cba97a' ; ctx.fillRect(-11, -18, 22, 44); // Bridge/ruang kemudi ctx.fillStyle=damaged ? '#c8b0a0' : '#f1e5d8' ;
+    ctx.fillRect(-9, -26, 18, 12); ctx.fillStyle='#70a8d6' ; ctx.fillRect(-7, -24, 14, 5); // Kontainer kargo
+    ctx.fillStyle=damaged ? '#8b8f99' : '#8ea4b8' ; ctx.fillRect(-7, -8, 14, 9); ctx.fillStyle=damaged ? '#7e828a'
+    : '#7f93a7' ; ctx.fillRect(-7, 4, 14, 9); ctx.fillStyle=damaged ? '#70737a' : '#73879a' ; ctx.fillRect(-7, 16, 14,
+    8); // Garis haluan ctx.strokeStyle='rgba(255,255,255,0.35)' ; ctx.beginPath(); ctx.moveTo(0, bowY - 6);
+    ctx.lineTo(0, bowY + 12); ctx.stroke(); ctx.restore(); } state.particles.forEach(p=> {
+    ctx.globalAlpha = p.life / p.maxLife;
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.globalAlpha = 1.0;
+    }
+
+    function gameLoop() {
+    if (state.status === 'playing') { update(); draw(); frameId = requestAnimationFrame(gameLoop); }
+    }
+
+    initCanvas(); loadSave();
+    </script>
+    </body>
+
+    </html>
